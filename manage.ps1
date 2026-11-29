@@ -91,19 +91,14 @@ function Restore-Config {
  $file=Read-Host 'Backup ZIP path'
  if(-not(Test-Path -LiteralPath $file)){throw 'Backup not found.'}
  Add-Type -AssemblyName System.IO.Compression.FileSystem
- $stage=Join-Path $env:TEMP ([guid]::NewGuid().ToString('N'))
- New-Item -ItemType Directory -Path $stage | Out-Null
  $zip=[IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $file))
  try {
-  $root=[IO.Path]::GetFullPath($stage)+[IO.Path]::DirectorySeparatorChar
-  $allowed=@('config.json','allowed-sources.txt','tls','tls/fullchain.pem','tls/privkey.pem')
   foreach($entry in $zip.Entries){
    $name=$entry.FullName.Replace('\','/').TrimEnd('/')
-   if($name -and $name -notin $allowed){throw "Unexpected path in backup archive: $name"}
-   $target=[IO.Path]::GetFullPath((Join-Path $stage $entry.FullName))
-   if(-not $target.StartsWith($root,[StringComparison]::OrdinalIgnoreCase)){throw 'Backup archive path traversal detected.'}
+   if($name -and $name -notmatch '\A(config\.json|allowed-sources\.txt|tls|tls/(fullchain\.pem|privkey\.pem))\z'){throw "Unexpected path in backup archive: $name"}
   }
  } finally {$zip.Dispose()}
+ $stage=Join-Path $env:TEMP ([guid]::NewGuid().ToString('N'))
  Expand-Archive -LiteralPath $file -DestinationPath $stage
  $candidate=Join-Path $stage 'config.json'
  if(-not(Test-Path $candidate)){Remove-Item $stage -Recurse -Force;throw 'Backup has no config.json.'}
