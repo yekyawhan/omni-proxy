@@ -89,6 +89,7 @@ function Test-Connectivity {
 }
 function Restore-Config {
  $file=Read-Host 'Backup ZIP path'; if(-not(Test-Path $file)){throw 'Backup not found.'}
+ Add-Type -AssemblyName System.IO.Compression.FileSystem
  $zip=[IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $file))
  try {
   foreach($entry in $zip.Entries){
@@ -114,7 +115,7 @@ function Update-Gost {
   if(-not $line){throw 'Archive checksum entry missing.'};$expected=($line -split '\s+')[0].ToLowerInvariant()
   if((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected){throw 'GOST archive checksum mismatch.'}
   Expand-Archive $archive (Join-Path $tmp 'extract') -Force;$src=Get-ChildItem (Join-Path $tmp 'extract') -Filter gost.exe -Recurse -File|Select-Object -First 1
-  if(-not $src){throw 'gost.exe missing from archive.'};Copy-Item $GostPath "$GostPath.pre-manage" -Force;Copy-Item $src.FullName $GostPath -Force
+  if(-not $src){throw 'gost.exe missing from archive.'};Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue;Start-Sleep -Seconds 2;Copy-Item $GostPath "$GostPath.pre-manage" -Force;Copy-Item $src.FullName $GostPath -Force
   if(Restart-Proxy){Write-Host "Pinned GOST v$GostVersion installed." -ForegroundColor Green}else{Copy-Item "$GostPath.pre-manage" $GostPath -Force;Restart-Proxy|Out-Null;throw 'Restart failed; old binary restored.'}
  }finally{Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue}
 }
