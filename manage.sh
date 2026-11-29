@@ -3,7 +3,7 @@ set -Eeuo pipefail
 [[ $EUID -eq 0 ]] || { echo "Run as root: sudo ./manage.sh"; exit 1; }
 D=/etc/omni-proxy; C=$D/config.json; A=$D/allowed-sources.txt; S=omni-proxy
 [[ -f "$C" ]] || { echo "Missing $C"; exit 1; }
-p(){ python3 -c "import json,re; a=json.load(open('$C'))['services'][0]['addr']; print(re.search(r':(\\d+)$',a).group(1))"; }
+p(){ python3 -c "import json,re; a=json.load(open('$C'))['services'][0]['addr']; print(re.search(r':(\d+)$',a).group(1))"; }
 pause(){ read -r -p "Press Enter..." _; }
 restart(){ systemctl restart "$S" && sleep 2 && systemctl is-active --quiet "$S"; }
 backup(){ mkdir -p "$D/backups"; local f="$D/backups/omni-proxy-$(date +%Y%m%d-%H%M%S).tar.gz"; tar -czf "$f" -C "$D" config.json $( [[ -f "$A" ]] && echo allowed-sources.txt ) $( [[ -d "$D/tls" ]] && echo tls ); chmod 600 "$f"; echo "$f"; }
