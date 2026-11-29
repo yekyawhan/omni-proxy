@@ -27,5 +27,5 @@ jobs:
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null
-            if ($errors.Count -gt 0) { $errors | Format-List | Out-String | Write-Error }
+            if ($errors.Count -gt 0) { $errors | Format-List * | Out-String | Write-Error }
           }
