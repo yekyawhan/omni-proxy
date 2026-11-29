@@ -73,7 +73,7 @@ PY
 echo "Also test from an allowlisted remote client."; }
 restore(){
  read -r -p "Backup .tar.gz path: " f; [[ -f "$f" ]] || { echo "Not found"; return; }
- tar -tzf "$f" | grep -Ev '^(config\.json|allowed-sources\.txt|tls(/.*)?)$' | grep -q . && { echo "Unexpected archive entries"; return; }
+ tar -tzf "$f" | grep -Ev '^(config\.json|allowed-sources\.txt|tls/?|tls/(fullchain\.pem|privkey\.pem))$' | grep -q . && { echo "Unexpected archive entries"; return; }
  t=$(mktemp -d); tar -xzf "$f" -C "$t"
  python3 - "$t/config.json" <<'PY' || { rm -rf "$t"; echo "Invalid config"; return; }
 import json,sys
