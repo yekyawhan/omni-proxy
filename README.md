@@ -1,205 +1,309 @@
 # OmniProxy
 
 <p align="center">
-  <img src="docs/assets/omni-proxy-banner.jpg" alt="OmniProxy cloud proxy security banner" width="100%" />
+  <img src="docs/assets/omni-proxy-banner.jpg" alt="OmniProxy — secure proxy infrastructure" width="100%" />
 </p>
 
 <p align="center">
-  <strong>Cross-platform authenticated cloud proxy provisioning for OmniRouter.</strong><br />
-  Linux · Windows · HTTP · HTTPS · SOCKS5 · UFW · Windows Firewall
+  <strong>Secure, authenticated proxy provisioning for OmniRouter.</strong>
+  <br />
+  Linux · Windows · HTTP · HTTPS · SOCKS5 · GOST
 </p>
 
-OmniProxy provisions a small, dedicated proxy endpoint on a cloud VM so that it can be registered in the **OmniRouter → Create Proxy** form. It uses the upstream [GOST v3](https://github.com/go-gost/gost) proxy engine and installs a persistent service on Linux or a startup task on Windows.
+<p align="center">
+  <a href="https://github.com/yekyawhan/omni-proxy/actions"><img src="https://github.com/yekyawhan/omni-proxy/actions/workflows/ci.yml/badge.svg?branch=git-home" alt="CI status" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/yekyawhan/omni-proxy" alt="License" /></a>
+  <a href="https://github.com/yekyawhan/omni-proxy"><img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-blue" alt="Platforms" /></a>
+  <a href="https://github.com/go-gost/gost"><img src="https://img.shields.io/badge/engine-GOST%20v3.3.3-0f766e" alt="GOST version" /></a>
+</p>
 
-The installer is interactive: choose the protocol, address family and listening port; provide the client source CIDRs; and review the firewall changes before installation. It checks the port for an existing listener **before installing packages or changing the host**.
+OmniProxy deploys a dedicated, authenticated proxy endpoint on a Linux or Windows host and prepares it for registration in **OmniRouter → Create Proxy**. It uses [GOST v3](https://github.com/go-gost/gost) as the proxy engine and configures persistent service supervision, host firewall rules, and an explicit client source-IP allowlist.
 
-> **Security:** OmniProxy does not create anonymous proxies. A username and password are always configured. Use a narrow source-IP allowlist and restrict the same port in the cloud provider firewall. For an Internet-facing proxy, prefer HTTPS with a trusted certificate. HTTP and SOCKS5 modes do not encrypt the proxy transport.
+The interactive installers guide you through protocol, address family, listening port, authentication, and allowed source CIDRs. A management console is also provided for routine administration after installation.
 
-## Features
+> [!IMPORTANT]
+> OmniProxy is not an anonymous or open-proxy deployment tool. Authentication is mandatory. Restrict access to known source IPs, and apply the same restriction at your cloud provider firewall or security group. For Internet-facing deployments, use HTTPS with a trusted certificate. Plain HTTP and standard SOCKS5 mode do not encrypt the proxy transport.
 
-- Ubuntu/Debian Linux and 64-bit Windows support.
-- HTTP, HTTPS (HTTP proxy over TLS), and SOCKS5 proxy listeners.
-- User/password authentication; a strong random password is generated when the password prompt is left empty.
-- Manual TCP port selection from 1–65535 (Linux service receives only `CAP_NET_BIND_SERVICE` for ports below 1024).
-- `auto`, `ipv4`, or `ipv6` listener binding.
-- Port-collision detection before installation.
-- UFW allow rules on Linux and Windows Defender Firewall rules on Windows.
-- Explicit source CIDR allowlist; no implicit `0.0.0.0/0` default.
-- Pinned GOST release and SHA-256 verification of the checksum manifest and downloaded platform archive.
-- Linux `systemd` service with restart-on-failure.
-- Windows Task Scheduler startup task running as `SYSTEM` (GOST is launched by a wrapper; it is not registered as a native Windows SCM service).
-- Secure configuration permissions and uninstall scripts.
+## Contents
 
-## Repository layout
+- [Highlights](#highlights)
+- [Architecture and supported platforms](#architecture-and-supported-platforms)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Configuration](#configuration)
+- [Firewall and network security](#firewall-and-network-security)
+- [HTTPS certificate setup](#https-certificate-setup)
+- [Register in OmniRouter](#register-in-omnirouter)
+- [Management console](#management-console)
+- [Manual service operations](#manual-service-operations)
+- [Connectivity tests](#connectivity-tests)
+- [Password rotation](#password-rotation)
+- [Upgrade policy](#upgrade-policy)
+- [Uninstallation](#uninstallation)
+- [Troubleshooting](#troubleshooting)
+- [Repository layout](#repository-layout)
+- [Security](#security)
+- [References](#references)
 
-```text
-omni-proxy/
-├── install.sh                 # Ubuntu/Debian interactive installer
-├── install.ps1                # Windows PowerShell 5.1+ installer
-├── uninstall.sh               # Linux removal; --purge removes credentials/config
-├── uninstall.ps1              # Windows removal; -Purge removes credentials/config
-├── changepasswd.sh            # Linux proxy password rotation
-├── changepasswd.ps1           # Windows proxy password rotation
-├── SECURITY.md
-├── LICENSE
-├── README.md
-├── docs/
-│   └── assets/omni-proxy-banner.jpg
-└── .github/workflows/ci.yml   # Syntax checks
-```
+## Highlights
 
-## Supported platforms
+- **Cross-platform:** Ubuntu/Debian Linux and 64-bit Windows.
+- **Three proxy modes:** HTTP, HTTPS (HTTP proxy over TLS), and SOCKS5.
+- **Mandatory authentication:** username/password authentication; an automatically generated strong password is available when the password prompt is left blank.
+- **Explicit source allowlisting:** requires one or more IPv4/IPv6 addresses or CIDRs; does not default to unrestricted access.
+- **Firewall integration:** UFW rules on Linux and Windows Defender Firewall rules on Windows.
+- **Port collision protection:** checks for an existing listener before installing packages or changing firewall configuration.
+- **Pinned proxy engine:** installs GOST v3.3.3 and verifies downloaded release artifacts using SHA-256 checks.
+- **Persistent execution:** systemd service on Linux and a Task Scheduler startup task on Windows.
+- **Administration tools:** password rotation, configuration backup/restore, listener and service checks, and other management operations.
+- **Removal controls:** standard uninstall preserves configuration; purge mode removes credentials and configuration as well.
 
-| Platform | Supported target | Runtime supervision |
-|---|---|---|
-| Linux | Ubuntu/Debian, `x86_64` or `aarch64`, systemd | `omni-proxy.service` |
-| Windows | 64-bit Windows Server / Windows 10 or later | Scheduled Task `OmniProxy`, runs at startup as `SYSTEM` |
+## Architecture and supported platforms
+
+| Platform | Supported target | Runtime supervision | Application data |
+|---|---|---|---|
+| Linux | Ubuntu/Debian, x86_64 or aarch64, systemd | `omni-proxy.service` | `/etc/omni-proxy/` |
+| Windows | 64-bit Windows Server / Windows 10 or later | Scheduled Task `OmniProxy`, running as SYSTEM | `%ProgramData%\OmniProxy\` |
 
 The Linux installer uses `apt-get` and UFW. Other Linux distributions are not currently supported by the installer.
 
-## Quick install
+On Windows, GOST is launched by a wrapper through Task Scheduler. It is not installed as a native Windows Service Control Manager service.
 
-### Linux — public repository
+## Requirements
 
-Run from an interactive SSH terminal. `sudo` is required. The script reads answers from `/dev/tty`, so the pipe does not consume the prompts.
+**Linux**
+- Ubuntu or Debian on x86_64 or aarch64.
+- systemd and an interactive SSH/local terminal.
+- Root or sudo access.
+- UFW available. The installer creates rules but does not automatically enable an inactive UFW firewall.
+
+**Windows**
+- 64-bit Windows Server or Windows 10 and later.
+- Windows PowerShell 5.1 or later.
+- An interactive PowerShell console opened as Administrator.
+
+**Network**
+- A public IP address or DNS name reachable by OmniRouter.
+- The OmniRouter egress/source IP address or CIDR ranges.
+- An inbound TCP rule in the cloud firewall/security group for the selected port and approved sources.
+
+## Installation
+
+Run the installer in an interactive terminal. Review the script and repository contents before executing them on production systems.
+
+### Linux — Ubuntu/Debian
+
+**Option A: clone the repository (recommended for review and ongoing management)**
+
+```bash
+git clone -b git-home https://github.com/yekyawhan/omni-proxy.git
+cd omni-proxy
+sudo bash install.sh
+```
+
+**Option B: run the public installer directly**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/yekyawhan/omni-proxy/git-home/install.sh | sudo bash
 ```
 
-### Linux — private repository
+**Private repository**
 
-Authenticate GitHub CLI first with `gh auth login`, then run:
+Authenticate GitHub CLI first using `gh auth login`, then:
 
 ```bash
-gh api repos/yekyawhan/omni-proxy/contents/install.sh -H 'Accept: application/vnd.github.raw' | sudo bash
+gh api repos/yekyawhan/omni-proxy/contents/install.sh \
+  -H 'Accept: application/vnd.github.raw' | sudo bash
 ```
 
-### Windows — public repository
+### Windows — PowerShell
 
-Open **PowerShell as Administrator** in an interactive console:
+Open PowerShell as Administrator.
+
+**Option A: clone the repository (recommended)**
+
+```powershell
+git clone -b git-home https://github.com/yekyawhan/omni-proxy.git
+Set-Location .\omni-proxy
+.\install.ps1
+```
+
+**Option B: run the public installer directly**
 
 ```powershell
 iwr https://raw.githubusercontent.com/yekyawhan/omni-proxy/git-home/install.ps1 -UseBasicParsing | iex
 ```
 
-### Windows — private repository
+**Private repository**
 
-Authenticate GitHub CLI first (`gh auth login`), then run from elevated PowerShell:
+Authenticate GitHub CLI first using `gh auth login`, then run in elevated PowerShell:
 
 ```powershell
-gh api repos/yekyawhan/omni-proxy/contents/install.ps1 -H 'Accept: application/vnd.github.raw' | powershell.exe -NoProfile -ExecutionPolicy Bypass -Command -
+gh api repos/yekyawhan/omni-proxy/contents/install.ps1 `
+  -H 'Accept: application/vnd.github.raw' |
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -Command -
 ```
 
-For a high-assurance production deployment, review the installer from the repository before executing it. The Linux installer verifies the GOST release artifacts; the install script itself is fetched from your repository.
+> [!TIP]
+> Cloning the repository is recommended. It makes the management and uninstall scripts available locally and allows you to inspect the exact version of every script before running it.
 
-## Installer prompts
+## Configuration
 
-Both installers ask for equivalent settings:
+The installers prompt for the following settings:
 
-| Prompt | Purpose | Example |
+| Setting | Description | Example |
 |---|---|---|
-| Proxy display name | Label for the OmniRouter record; not the daemon service name | `omni-sg-proxy-01` |
+| Proxy display name | Label for the OmniRouter record; not the OS service name | `omni-sg-proxy-01` |
 | Proxy type | `http`, `https`, or `socks5` | `https` |
-| IP family | Listener binding selection | `auto`, `ipv4`, `ipv6` |
-| TCP port | Port for OmniRouter to connect to | `18080` |
-| Public host/IP | Value to enter in OmniRouter's Host field | `proxy.example.com` |
-| Proxy username | Authentication username | `omni` |
-| Proxy password | Enter one or press Enter to generate a random 48-hex-character password | Generated automatically |
-| Allowed client source CIDRs | Client source IPs allowed through the host firewall | `198.51.100.20/32,2001:db8:1234::/48` |
-| Region | Label for the OmniRouter record | `Singapore` |
-| Notes | Free-form record notes | `Cloud VM / provider name` |
+| IP family | Listener binding mode | `auto`, `ipv4`, `ipv6` |
+| TCP port | Proxy listening port | `18080` |
+| Public host/IP | Address to enter in the OmniRouter Host field | `proxy.example.com` |
+| Username | Proxy authentication username | `omni` |
+| Password | Set a password or press Enter to generate one | Generated automatically |
+| Allowed source CIDRs | Client source addresses permitted by the host firewall | `198.51.100.20/32` |
+| Region | Region label for the OmniRouter record | `Singapore` |
+| Notes | Optional deployment notes | `Cloud VM / provider` |
 | TLS certificate/key | Required for HTTPS mode | Full-chain PEM and matching private key |
 
-`Public host/IP` is prefilled from an external IP check when possible. Replace it with a DNS name or public address reachable from OmniRouter when needed. The detected address may not be the address used by your cloud provider's inbound NAT or floating-IP configuration.
+The public host/IP may be prefilled using an external IP lookup. Verify that it is the address reachable from OmniRouter, particularly when using NAT, a floating IP, or a cloud load balancer.
 
-### Protocol selection
+### Proxy modes
 
-| OmniRouter Type | GOST listener | Notes |
+| Mode | Listener | Transport security |
 |---|---|---|
-| HTTP | HTTP handler over TCP | Credentials and proxy traffic are not protected by TLS. Use only with a trusted network or strict source allowlist. |
-| HTTPS | HTTP handler over TLS | Requires a trusted certificate and private key matching the Host DNS name. This is the recommended Internet-facing option. |
-| SOCKS5 | SOCKS5 handler over TCP | SOCKS5 username/password authentication is enabled. This installer does not enable SOCKS5 UDP or TLS wrapping. |
+| HTTP | HTTP proxy over TCP | No TLS encryption. Use only across a trusted network or with a strict source allowlist. |
+| HTTPS | HTTP proxy over TLS | Encrypts proxy credentials and traffic in transit. Requires a trusted certificate and matching private key. |
+| SOCKS5 | SOCKS5 over TCP | Username/password authentication is enabled. This configuration does not enable SOCKS5 UDP or TLS wrapping. |
 
-The installer does not silently generate a self-signed HTTPS certificate. A self-signed certificate is likely to fail verification in clients. Supply a valid certificate (for example, an ACME/Let's Encrypt full-chain certificate) and its matching private key.
+For HTTPS, the certificate must be trusted by the client and valid for the DNS name entered in the OmniRouter Host field. OmniProxy does not silently create a self-signed certificate.
 
-## Firewall and port safety
+## Firewall and network security
 
-1. The installer validates the chosen port and checks for an existing TCP listener before downloading GOST, installing packages, or modifying firewall rules.
-2. If the port is already in use, the installer displays the listener details and exits. Choose another port and rerun it.
-3. The installer requires one or more source IP/CIDR entries. Use the actual **OmniRouter egress/source IP**, not automatically the IP of your laptop. When the source is not known, identify it from your network/provider logs before opening access broadly.
-4. Linux: UFW allow rules are created for each provided CIDR and the selected TCP port. **UFW is not enabled automatically** because enabling it on a remote VM without an SSH allow rule can lock out the administrator. If UFW is inactive, add an SSH allow rule for your management IP, review `ufw status numbered`, then enable UFW deliberately.
-5. Windows: a Windows Defender Firewall inbound rule is created with the selected TCP port and supplied remote addresses.
-6. Add an equivalent inbound rule to the cloud provider's Security Group / Network Security Group / cloud firewall. Host firewall rules do not override the cloud perimeter firewall.
+1. **Use the correct source address.** Allow the actual OmniRouter egress/source IP, not automatically the IP address of your workstation.
+2. **Keep the allowlist narrow.** Prefer individual addresses (`/32` for IPv4 and `/128` for IPv6) or the smallest required subnet.
+3. **Protect SSH before enabling UFW.** On Linux, OmniProxy adds proxy allow rules but does not enable an inactive UFW firewall. Before enabling UFW remotely, add an SSH allow rule for your management source and review `sudo ufw status numbered`.
+4. **Apply cloud firewall rules.** Add an inbound TCP rule for the selected proxy port and the same approved source CIDRs to the cloud Security Group, Network Security Group, or provider firewall.
+5. **Avoid unrestricted exposure.** Do not use `0.0.0.0/0` or `::/0` unless unrestricted source access is an explicit, reviewed requirement.
 
-Examples of source CIDRs:
+Example CIDR formats (documentation-only IP ranges):
 
 ```text
-198.51.100.27/32       # One IPv4 source
-198.51.100.0/24        # One IPv4 subnet
-2001:db8:1234::5/128   # One IPv6 source
-2001:db8:1234::/48     # One IPv6 subnet
-0.0.0.0/0              # All IPv4 sources — avoid unless intentionally required
-::/0                   # All IPv6 sources — avoid unless intentionally required
+198.51.100.27/32       # One IPv4 address
+198.51.100.0/24        # IPv4 subnet
+2001:db8:1234::5/128   # One IPv6 address
+2001:db8:1234::/48     # IPv6 subnet
+0.0.0.0/0              # All IPv4 sources — avoid
+::/0                   # All IPv6 sources — avoid
 ```
 
-The example IP ranges above are documentation-only ranges; replace them with real source addresses.
+The installer checks whether the selected TCP port is already in use before installing packages or changing firewall rules. If another process owns the port, the installer exits rather than stopping or replacing that process.
 
-## HTTPS certificate preparation
+## HTTPS certificate setup
 
-For HTTPS mode, have these two files ready on the VM before running the installer:
+Prepare the following files on the proxy host before selecting HTTPS mode:
 
-- Full-chain certificate PEM file (`fullchain.pem` or equivalent).
-- Matching unencrypted PEM private key (`privkey.pem` or equivalent).
+- A full-chain certificate in PEM format (for example, `fullchain.pem`).
+- The matching unencrypted PEM private key (for example, `privkey.pem`).
 
-The certificate must be valid for the DNS name entered in OmniRouter's Host field and trusted by the client. The installer copies the files into its protected application directory and applies restrictive permissions/ACLs. Do not paste the private key into the terminal or commit it to this repository.
+The certificate must contain the DNS name used in the OmniRouter Host field and chain to a CA trusted by the connecting client. The installer places the certificate and private key in the protected application directory and applies restrictive permissions/ACLs.
 
-Example with Certbot on Ubuntu (obtain the certificate before installing OmniProxy):
+Example using Certbot on Ubuntu:
 
 ```bash
 sudo certbot certonly --standalone -d proxy.example.com
 ```
 
-Certificate renewal and reload automation are not currently configured by OmniProxy. After renewal, restart the proxy to load the renewed certificate:
+Certificate renewal and automatic reload are not currently configured by OmniProxy. After renewal, restart the proxy to load the renewed certificate:
 
 ```bash
 sudo systemctl restart omni-proxy
 ```
 
-## OmniRouter field mapping
+Do not commit private keys or certificates containing private key material to this repository.
 
-After installation, create a proxy record in OmniRouter and copy the values printed at the end of the installer:
+## Register in OmniRouter
+
+After installation, use the values printed by the installer to create the proxy record in **OmniRouter → Create Proxy**.
 
 | OmniRouter field | Value |
 |---|---|
-| Name | Proxy display name entered during setup |
-| Type | Same protocol selected during setup (`HTTP`, `HTTPS`, or `SOCKS5`) |
-| IP family | Same IP family selected during setup |
-| Host | Public host/IP shown by the installer |
-| Port | TCP port entered during setup |
-| Username | Proxy username |
-| Password | Proxy password printed once at completion |
+| Name | Proxy display name selected during installation |
+| Type | Selected protocol: HTTP, HTTPS, or SOCKS5 |
+| IP family | Selected listener address family |
+| Host | Public DNS name or IP address |
+| Port | Selected TCP listening port |
+| Username | Configured proxy username |
+| Password | Configured proxy password |
 | Region | Region label entered during setup |
-| Status | `Active` |
-| Notes | Notes entered during setup |
+| Status | Set according to your deployment workflow |
+| Notes | Optional deployment notes |
 
-The Host field must contain only the host or IP, not a URL scheme. The port is separate. Do not include `http://`, `https://`, or `socks5://` in the Host field.
+Enter only the hostname or IP address in the Host field. Do not include a URL scheme such as `http://`, `https://`, or `socks5://`; the port belongs in its separate field.
 
-## Service management
+## Management console
+
+The interactive management console provides the same operational menu on Linux and Windows:
+
+| Option | Operation |
+|---:|---|
+| 1 | Show Status |
+| 2 | Change Password |
+| 3 | Change Username |
+| 4 | Change Listening Port |
+| 5 | Update Allowed IP/CIDR |
+| 6 | Restart Proxy |
+| 7 | View Logs |
+| 8 | Test Connectivity |
+| 9 | Backup Configuration |
+| 10 | Restore Configuration |
+| 11 | Update GOST |
+| 12 | Uninstall |
+| 0 | Exit |
+
+Run the console from a local repository clone so it can invoke the related password and uninstall scripts.
+
+### Linux
+
+```bash
+git clone -b git-home https://github.com/yekyawhan/omni-proxy.git
+cd omni-proxy
+sudo bash manage.sh
+```
+
+### Windows
+
+Open PowerShell as Administrator:
+
+```powershell
+git clone -b git-home https://github.com/yekyawhan/omni-proxy.git
+Set-Location .\omni-proxy
+.\manage.ps1
+```
+
+**Operational notes**
+- Configuration backups include sensitive proxy settings and may include TLS private keys. Store backup archives securely and restrict access.
+- The GOST update operation reinstalls the repository-pinned version **v3.3.3** after checksum verification; it does not automatically discover the newest upstream release.
+- The connectivity option checks the local TCP listener. Confirm end-to-end connectivity separately from an allowed remote client.
+- After changing the listening port or source CIDRs, update the cloud firewall and the OmniRouter record to match.
+
+## Manual service operations
+
+Use these commands if you prefer native operating-system tools instead of the management menu.
 
 ### Linux
 
 ```bash
 sudo systemctl status omni-proxy
-sudo systemctl restart omni-proxy
-sudo systemctl stop omni-proxy
 sudo systemctl start omni-proxy
+sudo systemctl stop omni-proxy
+sudo systemctl restart omni-proxy
+sudo journalctl -u omni-proxy -n 100 --no-pager
 sudo journalctl -u omni-proxy -f
 sudo ss -ltnp
 sudo ufw status numbered
 ```
 
-Configuration and credentials are stored at `/etc/omni-proxy/config.json` with root/service-group permissions. TLS material is stored under `/etc/omni-proxy/tls/`.
+The Linux configuration is stored at `/etc/omni-proxy/config.json`; TLS files are stored under `/etc/omni-proxy/tls/`.
 
 ### Windows
 
@@ -216,86 +320,43 @@ Get-Content "$env:ProgramData\OmniProxy\omni-proxy.stdout.log" -Tail 100
 Get-Content "$env:ProgramData\OmniProxy\omni-proxy.stderr.log" -Tail 100
 ```
 
-Configuration is stored under `%ProgramData%\OmniProxy\`. The executable is stored under `%ProgramFiles%\OmniProxy\`.
+The Windows application data is stored under `%ProgramData%\OmniProxy\`; the executable is stored under `%ProgramFiles%\OmniProxy\`.
 
 ## Connectivity tests
 
-Run tests from a client that is included in the source CIDR allowlist.
+Run tests from a client whose public source IP is included in the allowlist. Replace the placeholders with the proxy's actual values.
 
-HTTP proxy:
+**HTTP**
 
 ```bash
 curl -v -x "http://USERNAME:PASSWORD@HOST:PORT" https://api.ipify.org
 ```
 
-HTTPS proxy (with a publicly trusted certificate):
+**HTTPS**
 
 ```bash
 curl -v -x "https://USERNAME:PASSWORD@HOST:PORT" https://api.ipify.org
 ```
 
-SOCKS5 proxy:
+**SOCKS5**
 
 ```bash
 curl -v --socks5-hostname "USERNAME:PASSWORD@HOST:PORT" https://api.ipify.org
 ```
 
-Avoid putting production passwords directly into shell history. Use a temporary test credential or a secure secret manager when testing manually.
+Avoid placing production passwords directly in shell history or process arguments. Prefer a temporary test credential or a secure secret-management workflow for manual tests.
 
-## Interactive management console
+## Password rotation
 
-OmniProxy includes a cross-platform management menu. Run it from a local clone of the repository so the menu can call the password-rotation and uninstall scripts beside it.
+Use the platform-specific script to change the proxy authentication password. Run it interactively on the proxy host with root/Administrator privileges. The script prompts for the new password without echoing it, requires confirmation and a minimum length of 16 characters, creates a timestamped configuration backup, updates the GOST authentication configuration, and restarts the proxy. If the restart or listener check fails, it attempts to restore the previous configuration.
 
-### Linux — Ubuntu/Debian
-
-```bash
-git clone -b git-home https://github.com/yekyawhan/omni-proxy.git
-cd omni-proxy
-sudo bash manage.sh
-```
-
-### Windows — PowerShell 5.1+
-
-Open PowerShell as Administrator:
-
-```powershell
-git clone -b git-home https://github.com/yekyawhan/omni-proxy.git
-Set-Location .\omni-proxy
-.\manage.ps1
-```
-
-The menu provides:
-
-| Option | Function |
-|---|---|
-| Show Status | Service/task state, listener, username, allowlist and firewall summary |
-| Change Password | Calls the existing hidden-input password rotation script |
-| Change Username | Updates GOST authentication and restarts the proxy |
-| Change Listening Port | Updates the GOST listener and host firewall rule |
-| Update Allowed IP/CIDR | Validates and applies the source allowlist |
-| Restart Proxy | Restarts the Linux systemd service or Windows Scheduled Task |
-| View Logs | Shows recent logs and optionally follows live output |
-| Test Connectivity | Checks the local TCP listener; remote testing is still required |
-| Backup Configuration | Creates a timestamped archive including config, allowlist and TLS material |
-| Restore Configuration | Validates and restores a backup, then restarts the proxy |
-| Update GOST | Reinstalls the repository-pinned GOST release after checksum verification |
-| Uninstall | Calls the platform uninstall script; asks separately before purging credentials/TLS |
-
-Backups are stored in `/etc/omni-proxy/backups/` on Linux and `%ProgramData%\OmniProxy\backups\` on Windows. Protect these archives as secrets because they contain proxy credentials and may contain TLS private keys.
-
-**Important:** The Update GOST menu item currently reinstalls the pinned release **v3.3.3**; it does not discover or automatically install a newer upstream release. Update the pinned version and checksum-manifest hash in both management scripts and installers only after verifying the official GOST release assets. After changing a port or source CIDR, also update the cloud provider firewall and the corresponding OmniRouter record where applicable. The connectivity test is a local listener check, not an end-to-end external test.
-
-## Change proxy password
-
-Use these commands whenever you need to rotate the proxy authentication password. Run them in an interactive terminal on the proxy host; administrator/root privileges are required. The scripts prompt for the new password without displaying it, require confirmation and a minimum length of 16 characters, create a timestamped configuration backup, update the GOST authentication config, and restart the proxy. If the restart/listener check fails, the previous configuration is restored.
-
-### Linux — Ubuntu/Debian
+### Linux
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/yekyawhan/omni-proxy/git-home/changepasswd.sh | sudo bash
 ```
 
-### Windows — PowerShell 5.1+
+### Windows
 
 Open PowerShell as Administrator:
 
@@ -303,67 +364,65 @@ Open PowerShell as Administrator:
 iwr https://raw.githubusercontent.com/yekyawhan/omni-proxy/git-home/changepasswd.ps1 -UseBasicParsing | iex
 ```
 
-The backup is stored beside the configuration file:
+Backups are stored beside the configuration file:
 
 - Linux: `/etc/omni-proxy/config.json.bak.TIMESTAMP`
 - Windows: `%ProgramData%\OmniProxy\config.json.bak.TIMESTAMP`
 
-After a successful change, update the password in the OmniRouter proxy record and your password manager/secret store. The scripts do not modify the firewall, username, listener port, protocol, or TLS certificates. They do not change the cloud provider firewall.
+After rotation, update the password in the OmniRouter record and your password manager/secret store. Password rotation does not change the username, listener port, protocol, firewall rules, cloud firewall, or TLS certificates.
 
-For higher-assurance use, inspect the script in this repository before executing it rather than piping remote content directly into a shell.
+## Upgrade policy
 
-## Uninstall
+- Current pinned proxy engine: **GOST v3.3.3**.
+- The installers pin the checksum-manifest SHA-256 and validate the selected platform archive against that manifest.
+- GOST is not automatically upgraded in the background.
+- To change the pinned version, update the version and checksum references in both installers and management scripts after verifying the official release assets. Run CI and test on clean Linux and Windows VMs before deploying the change.
 
-Linux — remove the service/binary and firewall rules, but retain the configuration and TLS material:
+## Uninstallation
+
+A standard uninstall removes the proxy runtime and related service/task and host firewall rules while preserving configuration and TLS material. Purge mode additionally removes the application configuration and credentials.
+
+### Linux — preserve configuration
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/yekyawhan/omni-proxy/git-home/uninstall.sh | sudo bash
 ```
 
-Linux — purge configuration, credentials, TLS material, and the service account too:
+### Linux — purge configuration and credentials
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/yekyawhan/omni-proxy/git-home/uninstall.sh | sudo bash -s -- --purge
 ```
 
-Windows — remove task/firewall rule and preserve configuration:
+### Windows — preserve configuration
+
+Run from an elevated PowerShell session in the cloned repository:
 
 ```powershell
-& .\uninstall.ps1
+.\uninstall.ps1
 ```
 
-Windows — also purge the data/configuration directory:
+### Windows — purge configuration and credentials
 
 ```powershell
-& .\uninstall.ps1 -Purge
+.\uninstall.ps1 -Purge
 ```
 
-For a private repository, retrieve the uninstall script through `gh api` in the same way as the installer, or clone the repo first.
-
-## Repository branch
-
-The repository is `yekyawhan/omni-proxy` and its current default branch is `git-home`. The public one-line install and uninstall commands in this README use that branch.
-
-Do not store GitHub tokens, generated proxy configuration, passwords, or TLS private keys in this repository.
-
-## Versioning and updates
-
-- Proxy engine: GOST `v3.3.3` (stable release pinned in this repository).
-- The installer pins the checksum-manifest SHA-256 and validates the selected OS/architecture archive against that manifest.
-- To upgrade GOST, update `GOST_VERSION` and `CHECKSUMS_SHA256` in both installers after verifying the corresponding official release assets. Then run CI and test on clean Linux and Windows VMs before publishing.
-- This repository does not automatically update the running GOST binary.
+For a private repository, retrieve the uninstall script through GitHub CLI or clone the repository first. Review the uninstall script before running it on a production host.
 
 ## Troubleshooting
 
-**Port is already listening**
+### Port is already in use
+
+Linux:
 
 ```bash
 sudo ss -ltnp 'sport = :PORT'
 ```
 
-Choose a free port, then rerun the installer. It intentionally does not stop or replace another process.
+Identify the owning process and choose another port. OmniProxy intentionally does not stop or replace an unrelated listener.
 
-**Service fails on Linux**
+### Linux service fails to start
 
 ```bash
 sudo systemctl status omni-proxy --no-pager
@@ -371,20 +430,26 @@ sudo journalctl -u omni-proxy -n 100 --no-pager
 sudo /usr/local/bin/gost -V
 ```
 
-**UFW rule exists but connection times out**
+### Connection times out
+
+Check all of the following:
+- The proxy service/task is running and listening on the expected address and TCP port.
+- The client public source IP is included in the host firewall allowlist.
+- The cloud provider firewall/security group permits the same source and port.
+- The public DNS record/IP and routing/NAT configuration point to the correct host.
+
+Linux firewall checks:
 
 ```bash
 sudo ufw status verbose
 sudo ss -ltnp 'sport = :PORT'
 ```
 
-Also verify the cloud provider firewall, route table, public IP, and source CIDR. A UFW rule does not open the cloud security group.
+### HTTPS certificate validation fails
 
-**HTTPS certificate error**
+Verify the certificate SAN includes the Host DNS name, the full chain is installed, the private key matches the certificate, and the client trusts the issuing CA. Do not disable certificate validation to bypass the error.
 
-Confirm that the certificate SAN contains the Host DNS name, the full certificate chain is supplied, the private key matches the certificate, and the client trusts the issuing CA. Do not disable certificate validation as a workaround.
-
-**Windows task is registered but proxy is not listening**
+### Windows task exists but the proxy is not listening
 
 ```powershell
 Get-ScheduledTaskInfo -TaskName OmniProxy
@@ -392,12 +457,42 @@ Get-Content "$env:ProgramData\OmniProxy\omni-proxy.stdout.log" -Tail 100
 Get-Content "$env:ProgramData\OmniProxy\omni-proxy.stderr.log" -Tail 100
 ```
 
-Check the Windows Firewall remote-address filter and the cloud Security Group rule.
+Also verify the Windows Firewall remote-address filter and the cloud security-group rule.
 
-## Upstream references
+## Repository layout
 
-- [GOST releases](https://github.com/go-gost/gost/releases)
+```text
+omni-proxy/
+├── install.sh                 # Linux installer
+├── install.ps1                # Windows installer
+├── manage.sh                  # Linux interactive management console
+├── manage.ps1                 # Windows interactive management console
+├── changepasswd.sh            # Linux password rotation
+├── changepasswd.ps1           # Windows password rotation
+├── uninstall.sh               # Linux uninstaller
+├── uninstall.ps1              # Windows uninstaller
+├── SECURITY.md                # Security policy and reporting
+├── LICENSE
+├── README.md
+├── docs/
+│   └── assets/
+│       └── omni-proxy-banner.jpg
+└── .github/
+    └── workflows/
+        └── ci.yml             # Shell and PowerShell syntax checks
+```
+
+## Security
+
+Treat the proxy credentials, configuration files, backup archives, and TLS private keys as secrets. Do not commit them to Git or expose them in logs, screenshots, support requests, or shell history.
+
+For vulnerability reports and security-related disclosures, follow the instructions in [SECURITY.md](SECURITY.md).
+
+## References
+
+- [GOST project and releases](https://github.com/go-gost/gost)
+- [GOST v3 documentation](https://v3.gost.run/)
 - [GOST quick start](https://v3.gost.run/en/getting-started/quick-start/)
-- [GOST configuration format](https://v3.gost.run/en/reference/configuration/file/)
+- [GOST configuration](https://v3.gost.run/en/reference/configuration/file/)
 - [GOST authentication](https://v3.gost.run/en/concepts/auth/)
-- [GOST HTTPS proxy](https://v3.gost.run/en/tutorials/protocols/http/)
+- [GOST HTTP/HTTPS proxy](https://v3.gost.run/en/tutorials/protocols/http/)
