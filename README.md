@@ -38,6 +38,8 @@ omni-proxy/
 ├── install.ps1                # Windows PowerShell 5.1+ installer
 ├── uninstall.sh               # Linux removal; --purge removes credentials/config
 ├── uninstall.ps1              # Windows removal; -Purge removes credentials/config
+├── changepasswd.sh            # Linux proxy password rotation
+├── changepasswd.ps1           # Windows proxy password rotation
 ├── SECURITY.md
 ├── LICENSE
 ├── README.md
@@ -239,6 +241,33 @@ curl -v --socks5-hostname "USERNAME:PASSWORD@HOST:PORT" https://api.ipify.org
 ```
 
 Avoid putting production passwords directly into shell history. Use a temporary test credential or a secure secret manager when testing manually.
+
+## Change proxy password
+
+Use these commands whenever you need to rotate the proxy authentication password. Run them in an interactive terminal on the proxy host; administrator/root privileges are required. The scripts prompt for the new password without displaying it, require confirmation and a minimum length of 16 characters, create a timestamped configuration backup, update the GOST authentication config, and restart the proxy. If the restart/listener check fails, the previous configuration is restored.
+
+### Linux — Ubuntu/Debian
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/yekyawhan/omni-proxy/git-home/changepasswd.sh | sudo bash
+```
+
+### Windows — PowerShell 5.1+
+
+Open PowerShell as Administrator:
+
+```powershell
+iwr https://raw.githubusercontent.com/yekyawhan/omni-proxy/git-home/changepasswd.ps1 -UseBasicParsing | iex
+```
+
+The backup is stored beside the configuration file:
+
+- Linux: `/etc/omni-proxy/config.json.bak.TIMESTAMP`
+- Windows: `%ProgramData%\\OmniProxy\\config.json.bak.TIMESTAMP`
+
+After a successful change, update the password in the OmniRouter proxy record and your password manager/secret store. The scripts do not modify the firewall, username, listener port, protocol, or TLS certificates. They do not change the cloud provider firewall.
+
+For higher-assurance use, inspect the script in this repository before executing it rather than piping remote content directly into a shell.
 
 ## Uninstall
 
