@@ -35,7 +35,6 @@ printf '\n' >/dev/tty
 
 BACKUP_FILE="${CONFIG_FILE}.bak.$(date -u +%Y%m%dT%H%M%SZ)"
 cp -a -- "$CONFIG_FILE" "$BACKUP_FILE"
-chmod 0600 "$BACKUP_FILE"
 
 # Pass the secret through stdin (not command-line arguments or shell history).
 printf '%s' "$NEW_PASSWORD" | python3 -c '
@@ -51,7 +50,7 @@ fd, tmp = tempfile.mkstemp(prefix=".config.json.", dir=str(path.parent))
 try:
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
-        f.write("\\n")
+        f.write("\n")
         f.flush()
         os.fsync(f.fileno())
     os.chmod(tmp, 0o640)
