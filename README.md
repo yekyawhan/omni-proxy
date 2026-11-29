@@ -242,6 +242,49 @@ curl -v --socks5-hostname "USERNAME:PASSWORD@HOST:PORT" https://api.ipify.org
 
 Avoid putting production passwords directly into shell history. Use a temporary test credential or a secure secret manager when testing manually.
 
+## Interactive management console
+
+OmniProxy includes a cross-platform management menu. Run it from a local clone of the repository so the menu can call the password-rotation and uninstall scripts beside it.
+
+### Linux — Ubuntu/Debian
+
+```bash
+git clone -b git-home https://github.com/yekyawhan/omni-proxy.git
+cd omni-proxy
+sudo bash manage.sh
+```
+
+### Windows — PowerShell 5.1+
+
+Open PowerShell as Administrator:
+
+```powershell
+git clone -b git-home https://github.com/yekyawhan/omni-proxy.git
+Set-Location .\omni-proxy
+.\manage.ps1
+```
+
+The menu provides:
+
+| Option | Function |
+|---|---|
+| Show Status | Service/task state, listener, username, allowlist and firewall summary |
+| Change Password | Calls the existing hidden-input password rotation script |
+| Change Username | Updates GOST authentication and restarts the proxy |
+| Change Listening Port | Updates the GOST listener and host firewall rule |
+| Update Allowed IP/CIDR | Validates and applies the source allowlist |
+| Restart Proxy | Restarts the Linux systemd service or Windows Scheduled Task |
+| View Logs | Shows recent logs and optionally follows live output |
+| Test Connectivity | Checks the local TCP listener; remote testing is still required |
+| Backup Configuration | Creates a timestamped archive including config, allowlist and TLS material |
+| Restore Configuration | Validates and restores a backup, then restarts the proxy |
+| Update GOST | Reinstalls the repository-pinned GOST release after checksum verification |
+| Uninstall | Calls the platform uninstall script; asks separately before purging credentials/TLS |
+
+Backups are stored in `/etc/omni-proxy/backups/` on Linux and `%ProgramData%\OmniProxy\backups\` on Windows. Protect these archives as secrets because they contain proxy credentials and may contain TLS private keys.
+
+**Important:** The Update GOST menu item currently reinstalls the pinned release **v3.3.3**; it does not discover or automatically install a newer upstream release. Update the pinned version and checksum-manifest hash in both management scripts and installers only after verifying the official GOST release assets. After changing a port or source CIDR, also update the cloud provider firewall and the corresponding OmniRouter record where applicable. The connectivity test is a local listener check, not an end-to-end external test.
+
 ## Change proxy password
 
 Use these commands whenever you need to rotate the proxy authentication password. Run them in an interactive terminal on the proxy host; administrator/root privileges are required. The scripts prompt for the new password without displaying it, require confirmation and a minimum length of 16 characters, create a timestamped configuration backup, update the GOST authentication config, and restart the proxy. If the restart/listener check fails, the previous configuration is restored.
