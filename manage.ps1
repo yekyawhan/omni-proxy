@@ -88,19 +88,38 @@ function Test-Connectivity {
  Write-Host 'Also test from an allowlisted remote client.'
 }
 function Restore-Config {
- $file=Read-Host 'Backup ZIP path'; if(-not(Test-Path $file)){throw 'Backup not found.'}
+ $file=Read-Host 'Backup ZIP path'
+ if(-not(Test-Path -LiteralPath $file)){throw 'Backup not found.'}
  Add-Type -AssemblyName System.IO.Compression.FileSystem
+ $stage=Join-Path $env:TEMP ([guid]::NewGuid().ToString('N'))
+ New-Item -ItemType Directory -Path $stage | Out-Null
  $zip=[IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $file))
  try {
+  $root=[IO.Path]::GetFullPath($stage)+[IO.Path]::DirectorySeparatorChar
+  $allowed=@('config.json','allowed-sources.txt','tls','tls/fullchain.pem','tls/privkey.pem')
   foreach($entry in $zip.Entries){
-   $name=$entry.FullName.TrimEnd('/')
-   if($name -and $name -notmatch '^(config\.json|allowed-sources\.txt|tls/(fullchain\.pem|privkey\.pem))
- $candidate=Join-Path $stage 'config.json'; if(-not(Test-Path $candidate)){Remove-Item $stage -Recurse -Force;throw 'Backup has no config.json.'}
+   $name=$entry.FullName.Replace('\','/').TrimEnd('/')
+   if($name -and $name -notin $allowed){throw "Unexpected path in backup archive: $name"}
+   $target=[IO.Path]::GetFullPath((Join-Path $stage $entry.FullName))
+   if(-not $target.StartsWith($root,[StringComparison]::OrdinalIgnoreCase)){throw 'Backup archive path traversal detected.'}
+  }
+ } finally {$zip.Dispose()}
+ Expand-Archive -LiteralPath $file -DestinationPath $stage
+ $candidate=Join-Path $stage 'config.json'
+ if(-not(Test-Path $candidate)){Remove-Item $stage -Recurse -Force;throw 'Backup has no config.json.'}
  try{$test=Get-Content $candidate -Raw|ConvertFrom-Json;if(-not $test.services[0].handler){throw 'Bad schema'}}catch{Remove-Item $stage -Recurse -Force;throw 'Invalid backup config.'}
- Backup-Config|Out-Null; Copy-Item $ConfigPath "$ConfigPath.pre-restore" -Force; Copy-Item $candidate $ConfigPath -Force
+ Backup-Config|Out-Null
+ Copy-Item $ConfigPath "$ConfigPath.pre-restore" -Force
+ Copy-Item $candidate $ConfigPath -Force
  $sources=Join-Path $stage 'allowed-sources.txt'
- if(Test-Path $sources){Copy-Item $sources (Join-Path $DataDir 'allowed-sources.txt') -Force;$items=@(Get-Content $sources);Get-NetFirewallRule -DisplayName 'OmniProxy TCP *' -ErrorAction SilentlyContinue|Remove-NetFirewallRule;New-NetFirewallRule -DisplayName "OmniProxy TCP $(Get-Port)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort (Get-Port) -RemoteAddress $items -Profile Any|Out-Null}
- $tls=Join-Path $stage 'tls';if(Test-Path $tls){$dest=Join-Path $DataDir 'tls';if(Test-Path $dest){Remove-Item $dest -Recurse -Force};Copy-Item $tls $dest -Recurse}
+ if(Test-Path $sources){
+  Copy-Item $sources (Join-Path $DataDir 'allowed-sources.txt') -Force
+  $items=@(Get-Content $sources)
+  Get-NetFirewallRule -DisplayName 'OmniProxy TCP *' -ErrorAction SilentlyContinue|Remove-NetFirewallRule
+  New-NetFirewallRule -DisplayName "OmniProxy TCP $(Get-Port)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort (Get-Port) -RemoteAddress $items -Profile Any|Out-Null
+ }
+ $tls=Join-Path $stage 'tls'
+ if(Test-Path $tls){$dest=Join-Path $DataDir 'tls';if(Test-Path $dest){Remove-Item $dest -Recurse -Force};Copy-Item $tls $dest -Recurse}
  Remove-Item $stage -Recurse -Force
  if(Restart-Proxy){Write-Host 'Configuration restored.' -ForegroundColor Green}else{Copy-Item "$ConfigPath.pre-restore" $ConfigPath -Force;throw 'Restart failed; previous config restored.'}
 }
