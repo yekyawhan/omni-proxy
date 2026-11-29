@@ -263,7 +263,7 @@ iwr https://raw.githubusercontent.com/yekyawhan/omni-proxy/git-home/changepasswd
 The backup is stored beside the configuration file:
 
 - Linux: `/etc/omni-proxy/config.json.bak.TIMESTAMP`
-- Windows: `%ProgramData%\\OmniProxy\\config.json.bak.TIMESTAMP`
+- Windows: `%ProgramData%\OmniProxy\config.json.bak.TIMESTAMP`
 
 After a successful change, update the password in the OmniRouter proxy record and your password manager/secret store. The scripts do not modify the firewall, username, listener port, protocol, or TLS certificates. They do not change the cloud provider firewall.
 
