@@ -66,13 +66,65 @@ try {
     try {
         Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
         Start-ScheduledTask -TaskName $TaskName
-        Start-Sleep -Seconds 3
-        $taskInfo = Get-ScheduledTaskInfo -TaskName $TaskName
-        if ($taskInfo.State -eq 'Running' -or $taskInfo.LastTaskResult -eq 0) {
-            Write-Host 'Password updated and OmniProxy task restarted.' -ForegroundColor Green
-        } else {
-            throw "Scheduled Task returned code $($taskInfo.LastTaskResult)."
+        $listenAddress = [string]$config.services[0].addr
+        if ($listenAddress -match ':(\\d+)
+    }
+    catch {
+        Copy-Item -LiteralPath $backupPath -Destination $ConfigPath -Force
+        Set-Acl -LiteralPath $ConfigPath -AclObject $originalAcl
+        Start-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        throw "Password change rolled back because the task failed to restart. $($_.Exception.Message)"
+    }
+    finally {
+        $password = $null
+        $confirmation = $null
+        [GC]::Collect()
+    }
+
+    Write-Host "Backup: $backupPath"
+    Write-Host 'Update the saved credential in OmniRouter / your secret manager.'
+}
+catch {
+    Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+}
+) { $listenPort = [int]$Matches[1] }
+        elseif ($listenAddress -match ':([0-9]+)
+    }
+    catch {
+        Copy-Item -LiteralPath $backupPath -Destination $ConfigPath -Force
+        Set-Acl -LiteralPath $ConfigPath -AclObject $originalAcl
+        Start-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        throw "Password change rolled back because the task failed to restart. $($_.Exception.Message)"
+    }
+    finally {
+        $password = $null
+        $confirmation = $null
+        [GC]::Collect()
+    }
+
+    Write-Host "Backup: $backupPath"
+    Write-Host 'Update the saved credential in OmniRouter / your secret manager.'
+}
+catch {
+    Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+}
+) { $listenPort = [int]$Matches[1] }
+        else { throw "Could not determine the proxy listener port from '$listenAddress'." }
+
+        $listener = $null
+        for ($attempt = 0; $attempt -lt 10; $attempt++) {
+            Start-Sleep -Seconds 1
+            $listener = Get-NetTCPConnection -State Listen -LocalPort $listenPort -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+            if ($listener) { break }
         }
+        if (-not $listener) {
+            $taskInfo = Get-ScheduledTaskInfo -TaskName $TaskName
+            throw "Proxy is not listening on TCP/$listenPort. Scheduled Task result: $($taskInfo.LastTaskResult)."
+        }
+        Write-Host "Password updated; OmniProxy is listening on TCP/$listenPort." -ForegroundColor Green
     }
     catch {
         Copy-Item -LiteralPath $backupPath -Destination $ConfigPath -Force
