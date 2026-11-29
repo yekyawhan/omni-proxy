@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check shell syntax
-        run: bash -n install.sh uninstall.sh
+        run: bash -n install.sh uninstall.sh changepasswd.sh manage.sh
 
   windows-powershell:
     runs-on: windows-latest
@@ -22,7 +22,7 @@ jobs:
       - name: Parse PowerShell scripts
         shell: pwsh
         run: |
-          $files = @('install.ps1', 'uninstall.ps1')
+          $files = @('install.ps1', 'uninstall.ps1', 'changepasswd.ps1', 'manage.ps1')
           foreach ($file in $files) {
             $tokens = $null
             $errors = $null
